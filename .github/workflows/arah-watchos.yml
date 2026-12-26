@@ -1,0 +1,80 @@
+name: Arah watchOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'watch-apple/**'
+      - '.github/workflows/arah-watchos.yml'
+  pull_request:
+    paths:
+      - 'watch-apple/**'
+      - '.github/workflows/arah-watchos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    name: Apple Watch SE 2 (${{ matrix.size }}mm)
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [40, 44]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      DESTINATION: platform=watchOS Simulator,name=Apple Watch SE (${{ matrix.size }}mm) (2nd generation),OS=11.5
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check the watchOS simulator
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+          xcodebuild -project watch-apple/Arah.xcodeproj -scheme Arah -showdestinations
+
+      - name: Build Arah and its UI tests
+        run: |
+          mkdir -p results
+          xcodebuild build-for-testing \
+            -project watch-apple/Arah.xcodeproj -scheme Arah -configuration Debug \
+            -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath results/Build.xcresult
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/DerivedData/Build/Products/Debug-watchsimulator/Arah.app" \
+            results/Arah-simulator.app.zip
+
+      - name: Run navigation UI tests
+        run: |
+          xcodebuild test-without-building \
+            -project watch-apple/Arah.xcodeproj -scheme Arah -configuration Debug \
+            -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO -only-testing:ArahUITests \
+            -resultBundlePath results/Tests.xcresult
+          xcrun xcresulttool get test-results summary --path results/Tests.xcresult > results/summary.json
+          jq -e '.passedTests >= 2 and .failedTests == 0 and .skippedTests == 0' results/summary.json
+
+      - name: Build iPhone companion with embedded watch app
+        if: matrix.size == 44
+        run: |
+          xcodebuild build \
+            -project watch-apple/Arah.xcodeproj -scheme ArahPhone -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Phone" \
+            -resultBundlePath results/Phone.xcresult
+          phone="$RUNNER_TEMP/Phone/Build/Products/Debug-iphonesimulator/ArahPhone.app"
+          test -d "$phone/Watch/Arah.app"
+          ditto -c -k --keepParent "$phone" results/ArahPhone-simulator.app.zip
+
+      - name: Upload simulator build and Xcode results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Arah-SE2-${{ matrix.size }}mm
+          path: results/
+          retention-days: 7
