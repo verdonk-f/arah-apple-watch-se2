@@ -137,7 +137,7 @@ struct StreetMap: View {
             Marker("Posisi", systemImage: "location.fill", coordinate: state.position.coordinate)
                 .tint(.green)
         }
-        .onChange(of: state.offset, initial: true) { _, _ in
+        .onChange(of: [state.position.x, state.position.y], initial: true) { _, _ in
             camera = .region(MKCoordinateRegion(center: state.position.coordinate,
                                                 latitudinalMeters: 450, longitudinalMeters: 450))
         }
