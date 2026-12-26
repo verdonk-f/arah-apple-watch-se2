@@ -1,0 +1,10 @@
+xcuserdata/
+DerivedData/
+*.xcresult/
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.key
+*.pem
+.DS_Store
