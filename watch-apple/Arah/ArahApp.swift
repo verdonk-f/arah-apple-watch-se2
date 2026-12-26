@@ -100,7 +100,9 @@ struct Guidance: View {
                         Button("Lanjut") { nav.nextDemoPoint() }.tint(.teal)
                             .accessibilityIdentifier("next")
                     }
-                    if state.offRoute {
+                    if nav.busy {
+                        Button("Batal") { nav.cancelReroute() }
+                    } else if state.offRoute {
                         Button("Rute ulang") { nav.reroute() }
                     }
                     Button(state.arrived ? "Selesai" : "Berhenti") { nav.stop() }

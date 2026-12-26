@@ -89,9 +89,9 @@ final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         lastFix = fix.timestamp
         if trip != nil {
-            message = ""
+            if !busy { message = "" }
             advance(MKMapPoint(fix.coordinate))
-            return
+            guard busy, operation == nil else { return }
         }
 
         let request = MKDirections.Request()
@@ -104,13 +104,20 @@ final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
                 let response = try await MKDirections(request: request).calculate()
                 guard !Task.isCancelled else { return }
                 guard let first = response.routes.first else { throw URLError(.badServerResponse) }
+                let position = trip?.position ?? MKMapPoint(fix.coordinate)
                 trip = ProgressState(route: try Route(first, name: item.name ?? "Tujuan"))
+                lastAlert = ""
                 busy = false
                 message = ""
                 gps.startUpdatingLocation()
-                advance(MKMapPoint(fix.coordinate))
+                advance(position)
             } catch {
                 guard !Task.isCancelled else { return }
+                if trip != nil {
+                    cancelReroute()
+                    message = "Rute ulang gagal. Rute lama tetap aktif."
+                    return
+                }
                 stop()
                 message = "Rute tidak tersedia. Coba mode lain atau cek koneksi."
             }
@@ -137,15 +144,25 @@ final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
             else if band < 3 { WKInterfaceDevice.current().play(.notification) }
         }
         if state.arrived {
+            if busy { cancelReroute() }
             gps.stopUpdatingLocation()
             destination = nil
         }
     }
 
     func reroute() {
-        guard let item = destination else { return }
-        stop()
-        start(item)
+        guard destination != nil, trip != nil, !busy else { return }
+        // Keep the current route and wait for the next accurate GPS fix.
+        operation = nil
+        busy = true
+        message = "Mencari lokasi…"
+    }
+
+    func cancelReroute() {
+        operation?.cancel()
+        operation = nil
+        busy = false
+        message = ""
     }
 
     func demo() {
