@@ -3,15 +3,16 @@ import SwiftUI
 import WatchKit
 
 @MainActor
-final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published var results: [MKMapItem] = []
+final class Navigator: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
+    @Published var results: [Place] = []
     @Published var busy = false
     @Published var message = ""
     @Published var trip: ProgressState?
     @Published var walking = true
 
     private let gps = CLLocationManager()
-    private var destination: MKMapItem?
+    private let routing = RoutingSession()
+    private var destination: Place?
     private var operation: Task<Void, Never>?
     private var lastAlert = ""
     private var lastFix: Date?
@@ -24,25 +25,25 @@ final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func search(_ query: String) {
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = query
         results = []
         message = ""
         busy = true
         operation = Task {
             defer { if !Task.isCancelled { busy = false } }
             do {
-                let response = try await MKLocalSearch(request: request).start()
-                guard !Task.isCancelled else { return }
-                results = Array(response.mapItems.prefix(6))
+                guard case let .places(places) = try await routing.send(.search(query)) else {
+                    throw URLError(.badServerResponse)
+                }
+                try Task.checkCancellation()
+                results = places
                 if results.isEmpty { message = "Tujuan tidak ditemukan." }
             } catch {
-                if !Task.isCancelled { message = "Cek koneksi atau tambahkan nama kota." }
+                if !Task.isCancelled { message = "Buka Arah di iPhone dan cek koneksi internet." }
             }
         }
     }
 
-    func start(_ item: MKMapItem) {
+    func start(_ item: Place) {
         operation = nil
         destination = item
         busy = true
@@ -94,18 +95,18 @@ final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
             guard busy, operation == nil else { return }
         }
 
-        let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: fix.coordinate))
-        request.destination = item
-        request.transportType = walking ? .walking : .automobile
+        let request = RoutingRequest.directions(latitude: fix.coordinate.latitude,
+                                                longitude: fix.coordinate.longitude,
+                                                destination: item, walking: walking)
         message = "Menghitung rute…"
         operation = Task {
             do {
-                let response = try await MKDirections(request: request).calculate()
-                guard !Task.isCancelled else { return }
-                guard let first = response.routes.first else { throw URLError(.badServerResponse) }
+                guard case let .steps(steps) = try await routing.send(request) else {
+                    throw URLError(.badServerResponse)
+                }
+                try Task.checkCancellation()
                 let position = trip?.position ?? MKMapPoint(fix.coordinate)
-                trip = ProgressState(route: try Route(first, name: item.name ?? "Tujuan"))
+                trip = ProgressState(route: try Route(steps, name: item.name))
                 lastAlert = ""
                 busy = false
                 message = ""

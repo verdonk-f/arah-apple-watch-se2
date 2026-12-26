@@ -49,8 +49,8 @@ struct Destinations: View {
                         let item = nav.results[index]
                         Button { nav.start(item) } label: {
                             VStack(alignment: .leading) {
-                                Text(item.name ?? "Tujuan").bold()
-                                Text(item.placemark.title ?? "").font(.caption2)
+                                Text(item.name).bold()
+                                Text(item.address).font(.caption2)
                             }
                         }
                     }

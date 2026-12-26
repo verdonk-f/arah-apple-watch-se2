@@ -21,20 +21,19 @@ struct Route {
     let isDemo: Bool
     var length: Double { offsets.last ?? 0 }
 
-    init(_ route: MKRoute, name: String) throws {
+    init(_ steps: [RouteStep], name: String) throws {
         var path = [MKMapPoint]()
         var distances = [Double]()
         var turns = [Cue]()
         var total = 0.0
-        for step in route.steps {
-            let line = step.polyline
-            guard line.pointCount > 1 else { continue }
+        for step in steps {
+            guard step.points.count > 1 else { continue }
             // Each instruction applies at the beginning of its step.
-            if !step.instructions.isEmpty {
-                turns.append(Cue(offset: total, text: step.instructions))
+            if !step.instruction.isEmpty {
+                turns.append(Cue(offset: total, text: step.instruction))
             }
-            for i in 0..<line.pointCount {
-                let point = line.points()[i]
+            for coordinate in step.points {
+                let point = MKMapPoint(x: coordinate.x, y: coordinate.y)
                 if let last = path.last {
                     let distance = point.distance(to: last)
                     if distance < 0.1 { continue }

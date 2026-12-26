@@ -60,6 +60,17 @@ jobs:
           xcrun xcresulttool get test-results summary --path results/Tests.xcresult > results/summary.json
           jq -e '.passedTests >= 2 and .failedTests == 0 and .skippedTests == 0' results/summary.json
 
+      - name: Build iPhone companion with embedded watch app
+        if: matrix.size == 44
+        run: |
+          xcodebuild build \
+            -project watch-apple/Arah.xcodeproj -scheme ArahPhone -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Phone" \
+            -resultBundlePath results/Phone.xcresult
+          phone="$RUNNER_TEMP/Phone/Build/Products/Debug-iphonesimulator/ArahPhone.app"
+          test -d "$phone/Watch/Arah.app"
+          ditto -c -k --keepParent "$phone" results/ArahPhone-simulator.app.zip
+
       - name: Upload simulator build and Xcode results
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
